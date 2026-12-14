@@ -168,6 +168,28 @@ async function runSeek() {
   }
 }
 
+const seekTooltipTime = document.createElement("span");
+const seekTooltipRemaining = document.createElement("span");
+seekTooltipRemaining.className = "seek-tooltip-remaining";
+el.seekTooltip.replaceChildren(seekTooltipTime, seekTooltipRemaining);
+
+/* One place paints the seek readout. While scrubbing it also shows how much is
+   left from the position being scrubbed to, the way YouTube does; on hover it
+   stays the plain position. Only the two text nodes are written, never the bar. */
+function paintSeekTooltip(event, showRemaining) {
+  if (!state.duration) return;
+  const rect = el.seekBar.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  const time = ratio * state.duration;
+  seekTooltipTime.textContent = formatTime(time);
+  seekTooltipRemaining.textContent = showRemaining
+    ? `-${formatTime(Math.max(0, state.duration - time))}`
+    : "";
+  el.seekTooltip.style.left = `${(ratio * 100).toFixed(2)}%`;
+  el.seekTooltip.classList.remove("hidden");
+}
+
 function seekFromPointer(event) {
   const rect = el.seekBar.getBoundingClientRect();
   if (rect.width <= 0 || !state.duration) return;
@@ -181,9 +203,12 @@ el.seekBar.addEventListener("pointerdown", (event) => {
   state.dragging = true;
   showUI();
   seekFromPointer(event);
+  paintSeekTooltip(event, true);
 });
 el.seekBar.addEventListener("pointermove", (event) => {
-  if (state.dragging) seekFromPointer(event);
+  if (!state.dragging) return;
+  seekFromPointer(event);
+  paintSeekTooltip(event, true);
 });
 const endDrag = (event) => {
   if (!state.dragging) return;
@@ -193,28 +218,15 @@ const endDrag = (event) => {
   }
   seekFromPointer(event);
   showUI();
+  paintSeekTooltip(event, false);
 };
 el.seekBar.addEventListener("pointerup", endDrag);
 el.seekBar.addEventListener("pointercancel", endDrag);
 
-/* Seek tooltip on hover. The spans are created once so a pointermove only
-   writes text: the position under the cursor, then how much is left from there,
-   the way YouTube shows it. */
-const seekTooltipTime = document.createElement("span");
-const seekTooltipRemaining = document.createElement("span");
-seekTooltipRemaining.className = "seek-tooltip-remaining";
-el.seekTooltip.replaceChildren(seekTooltipTime, seekTooltipRemaining);
-
+/* Seek tooltip on hover */
 el.seekBar.addEventListener("pointermove", (event) => {
   if (state.dragging) return;
-  if (!state.duration) return;
-  const rect = el.seekBar.getBoundingClientRect();
-  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-  const time = ratio * state.duration;
-  seekTooltipTime.textContent = formatTime(time);
-  seekTooltipRemaining.textContent = `-${formatTime(Math.max(0, state.duration - time))}`;
-  el.seekTooltip.style.left = `${(ratio * 100).toFixed(2)}%`;
-  el.seekTooltip.classList.remove("hidden");
+  paintSeekTooltip(event, false);
 });
 el.seekBar.addEventListener("pointerleave", () => {
   el.seekTooltip.classList.add("hidden");
