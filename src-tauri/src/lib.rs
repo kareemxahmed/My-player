@@ -278,6 +278,20 @@ fn launch_update(staging: String, install: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn open_release_page(url: String) -> Result<(), String> {
+    // The address comes from the GitHub API response, so only a GitHub page is
+    // handed to the shell.
+    if !url.starts_with("https://github.com/") {
+        return Err("unexpected url".to_string());
+    }
+    std::process::Command::new("cmd")
+        .args(["/C", "start", "", &url])
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -299,7 +313,8 @@ pub fn run() {
             fetch_verified_manifest,
             sha256_file,
             extract_update,
-            launch_update
+            launch_update,
+            open_release_page
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
