@@ -725,7 +725,7 @@ async function main() {
 window.addEventListener("beforeunload", () => { saveCurrentResume(); saveSettings(); savePlaylistState(); });
 
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.1.0";
 
 function parseVersion(value) {
   const parts = String(value || "").replace(/^v/i, "").split(".").map((p) => parseInt(p, 10) || 0);
