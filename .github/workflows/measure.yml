@@ -1,0 +1,92 @@
+name: Measure release binary
+
+# Temporary diagnostic workflow. It builds My Player the way main does, then
+# searches the produced exe for absolute paths, and prints the sizes of the
+# exe and the installers. Triggered only by a push to a measure/* branch.
+
+on:
+  push:
+    branches:
+      - "measure/**"
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        shell: bash
+        run: npm ci || npm install
+
+      - name: Build 1 - the release profile as it is on main (strip only)
+        shell: bash
+        run: npm run tauri build -- --no-bundle
+
+      - name: Measure build 1
+        shell: bash
+        env:
+          LABEL: strip-only
+        run: |
+          python - <<'PY'
+          import os, re
+          d = open('src-tauri/target/release/my-player.exe','rb').read()
+          print('=== %s ===' % os.environ['LABEL'])
+          print('exe_bytes:', len(d))
+          print('C:/Users/ occurrences:', d.count(b'C:\\Users\\'))
+          print('D:/a/ occurrences:', d.count(b'D:\\a\\'))
+          print('cargo registry occurrences:', d.count(b'.cargo\\registry'))
+          print('runneradmin occurrences:', d.count(b'runneradmin'))
+          print('kareem (any case) occurrences:', d.lower().count(b'kareem'))
+          dirs = sorted({m.group().decode('latin1') for m in re.finditer(rb'[A-Za-z]:\\Users\\[A-Za-z0-9_.\-]{1,30}', d)})
+          print('distinct user dirs:', dirs[:10])
+          i = d.find(b'C:\\Users\\')
+          print('first sample:', repr(d[i:i+100].decode('latin1')) if i >= 0 else 'none')
+          i = d.find(b'Kareem')
+          print('Kareem context:', repr(d[max(0,i-40):i+40].decode('latin1')) if i >= 0 else 'none')
+          PY
+
+      - name: Build 2 - the same profile with the build paths remapped
+        shell: bash
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$USERPROFILE=~ --remap-path-prefix=$GITHUB_WORKSPACE=."
+          echo "RUSTFLAGS=$RUSTFLAGS"
+          npm run tauri build
+
+      - name: Measure build 2
+        shell: bash
+        env:
+          LABEL: remapped
+        run: |
+          python - <<'PY'
+          import os, re
+          d = open('src-tauri/target/release/my-player.exe','rb').read()
+          print('=== %s ===' % os.environ['LABEL'])
+          print('exe_bytes:', len(d))
+          print('C:/Users/ occurrences:', d.count(b'C:\\Users\\'))
+          print('D:/a/ occurrences:', d.count(b'D:\\a\\'))
+          print('cargo registry occurrences:', d.count(b'.cargo\\registry'))
+          print('runneradmin occurrences:', d.count(b'runneradmin'))
+          print('kareem (any case) occurrences:', d.lower().count(b'kareem'))
+          dirs = sorted({m.group().decode('latin1') for m in re.finditer(rb'[A-Za-z]:\\Users\\[A-Za-z0-9_.\-]{1,30}', d)})
+          print('distinct user dirs:', dirs[:10])
+          i = d.find(b'C:\\Users\\')
+          print('first sample:', repr(d[i:i+100].decode('latin1')) if i >= 0 else 'none')
+          for base in ('src-tauri/target/release/bundle/nsis', 'src-tauri/target/release/bundle/msi'):
+              for root, _, files in os.walk(base):
+                  for f in files:
+                      p = os.path.join(root, f)
+                      print('bundle:', p, os.path.getsize(p))
+          PY
