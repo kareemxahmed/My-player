@@ -1,4 +1,0 @@
-# Project path contains a space; MinGW windres fails on spaced OUT_DIR paths.
-# Keep build artifacts in a space-free directory.
-[build]
-target-dir = "C:/Users/PC/AppData/Local/Temp/mp-target"

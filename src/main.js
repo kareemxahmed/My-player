@@ -168,6 +168,28 @@ async function runSeek() {
   }
 }
 
+const seekTooltipTime = document.createElement("span");
+const seekTooltipRemaining = document.createElement("span");
+seekTooltipRemaining.className = "seek-tooltip-remaining";
+el.seekTooltip.replaceChildren(seekTooltipTime, seekTooltipRemaining);
+
+/* One place paints the seek readout. While scrubbing it also shows how much is
+   left from the position being scrubbed to, the way YouTube does; on hover it
+   stays the plain position. Only the two text nodes are written, never the bar. */
+function paintSeekTooltip(event, showRemaining) {
+  if (!state.duration) return;
+  const rect = el.seekBar.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  const time = ratio * state.duration;
+  seekTooltipTime.textContent = formatTime(time);
+  seekTooltipRemaining.textContent = showRemaining
+    ? `-${formatTime(Math.max(0, state.duration - time))}`
+    : "";
+  el.seekTooltip.style.left = `${(ratio * 100).toFixed(2)}%`;
+  el.seekTooltip.classList.remove("hidden");
+}
+
 function seekFromPointer(event) {
   const rect = el.seekBar.getBoundingClientRect();
   if (rect.width <= 0 || !state.duration) return;
@@ -181,9 +203,12 @@ el.seekBar.addEventListener("pointerdown", (event) => {
   state.dragging = true;
   showUI();
   seekFromPointer(event);
+  paintSeekTooltip(event, true);
 });
 el.seekBar.addEventListener("pointermove", (event) => {
-  if (state.dragging) seekFromPointer(event);
+  if (!state.dragging) return;
+  seekFromPointer(event);
+  paintSeekTooltip(event, true);
 });
 const endDrag = (event) => {
   if (!state.dragging) return;
@@ -193,6 +218,7 @@ const endDrag = (event) => {
   }
   seekFromPointer(event);
   showUI();
+  paintSeekTooltip(event, false);
 };
 el.seekBar.addEventListener("pointerup", endDrag);
 el.seekBar.addEventListener("pointercancel", endDrag);
@@ -200,13 +226,7 @@ el.seekBar.addEventListener("pointercancel", endDrag);
 /* Seek tooltip on hover */
 el.seekBar.addEventListener("pointermove", (event) => {
   if (state.dragging) return;
-  if (!state.duration) return;
-  const rect = el.seekBar.getBoundingClientRect();
-  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-  const time = ratio * state.duration;
-  el.seekTooltip.textContent = formatTime(time);
-  el.seekTooltip.style.left = `${(ratio * 100).toFixed(2)}%`;
-  el.seekTooltip.classList.remove("hidden");
+  paintSeekTooltip(event, false);
 });
 el.seekBar.addEventListener("pointerleave", () => {
   el.seekTooltip.classList.add("hidden");
@@ -222,7 +242,7 @@ function setVolume(value) {
   state.volume = volume;
   paintVolume();
   setProperty("volume", volume).catch(console.error);
-  saveSettings();
+  scheduleSaveSettings();
 }
 
 function toggleMute() {
@@ -238,6 +258,10 @@ el.volumeSlider.addEventListener("pointermove", (event) => {
   if (!el.volumeSlider.hasPointerCapture(event.pointerId)) return;
   const rect = el.volumeSlider.getBoundingClientRect();
   setVolume(((event.clientX - rect.left) / rect.width) * 100);
+});
+el.volumeSlider.addEventListener("pointerup", (event) => {
+  if (!el.volumeSlider.hasPointerCapture(event.pointerId)) return;
+  saveSettings();
 });
 
 /* Playback */
@@ -422,8 +446,24 @@ function saveCurrentResume() {
   }
 }
 
+let settingsSaveTimer = null;
+
 function saveSettings() {
+  if (settingsSaveTimer != null) {
+    clearTimeout(settingsSaveTimer);
+    settingsSaveTimer = null;
+  }
   invoke("set_settings", { json: JSON.stringify({ volume: state.volume, speed: state.speed }) }).catch(console.error);
+}
+
+/* Dragging the volume slider fires on every pointermove; writing the file each
+   time is hundreds of writes per drag, so wait for the value to settle. */
+function scheduleSaveSettings() {
+  if (settingsSaveTimer != null) clearTimeout(settingsSaveTimer);
+  settingsSaveTimer = setTimeout(() => {
+    settingsSaveTimer = null;
+    saveSettings();
+  }, 400);
 }
 function savePlaylistState() {
   invoke("set_playlist", { json: JSON.stringify({ paths: state.playlist, index: state.playlistIndex }) }).catch(console.error);
@@ -446,6 +486,17 @@ function setPlaylist(paths, startIndex = 0) {
   if (state.playlistIndex >= 0) {
     loadFile(state.playlist[state.playlistIndex]).catch(console.error);
   }
+}
+
+/* mpv reports the end of a file twice - once as the end-file event and once
+   through the eof-reached property - so both callers share this one guard.
+   Without it the second call advanced the playlist a second time and skipped
+   a video. */
+function advanceAfterEnd() {
+  if (state.playlistIndex < 0 || state.playlistIndex >= state.playlist.length - 1) return;
+  if (state.advanced) return;
+  state.advanced = true;
+  playNext();
 }
 
 function playNext() {
@@ -555,28 +606,20 @@ async function main() {
   });
 
   await listenEvents((event) => {
-    if (event.event === "end-file") {
-      invoke("append_log", { msg: `end-file reason=${event.reason}` }).catch(() => {});
-    }
     if (event.event === "playback-restart" && restartResolve) {
       const resolve = restartResolve;
       restartResolve = null;
       resolve();
     }
     if (event.event === "end-file" && (event.reason === "eof" || event.reason === "EOF")) {
-      if (state.playlistIndex >= 0 && state.playlistIndex < state.playlist.length - 1) {
-        playNext();
-      }
+      advanceAfterEnd();
     }
   });
 
   await observeProperties(OBSERVED_PROPERTIES, ({ name, data }) => {
     switch (name) {
       case "eof-reached":
-        if (data === true && state.playlistIndex >= 0 && state.playlistIndex < state.playlist.length - 1 && !state.advanced) {
-          state.advanced = true;
-          playNext();
-        }
+        if (data === true) advanceAfterEnd();
         break;
       case "pause":
         state.paused = Boolean(data);
