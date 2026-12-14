@@ -427,5 +427,9 @@ body.idle .menu {
   white-space: nowrap;
 }
 .seek-tooltip.hidden { display: none; }
+.seek-tooltip-remaining {
+  margin-left: 6px;
+  opacity: 0.6;
+}
 
 #seek-bar { position: relative; }
