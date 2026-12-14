@@ -16,6 +16,11 @@ plain JavaScript and HTML with no framework: `index.html` plus `src/main.js` and
 - `npm run tauri build` - build the release app and the installers. They land in
   `src-tauri/target/release/bundle`, under `msi/` and `nsis/`.
 
+Release builds strip debug info: `[profile.release]` in `src-tauri/Cargo.toml`
+sets `strip = true`. A crash from a release build will not show file and line
+numbers, and that is deliberate - it keeps the installer smaller. Use
+`npm run tauri dev` when you need a readable stack trace.
+
 ## Never commit
 
 `node_modules/`, `src-tauri/target/`, and any build output or installer. The
