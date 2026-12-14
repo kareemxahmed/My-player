@@ -186,6 +186,14 @@ button {
   min-width: 0;
 }
 
+#current-time {
+  cursor: pointer;
+}
+
+#current-time:hover {
+  text-decoration: underline;
+}
+
 #duration {
   text-align: right;
 }
@@ -244,7 +252,9 @@ button {
 }
 
 .group.center {
+  gap: 12px;
   justify-content: center;
+  align-items: center;
 }
 
 .group.right {

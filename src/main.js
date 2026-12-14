@@ -77,6 +77,7 @@ const state = {
   speed: 1,
   tracks: [],
   sid: null,
+  showRemaining: false,
   aid: null,
   dragging: false,
   pendingSeek: null,
@@ -109,6 +110,15 @@ function formatTime(value) {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
+function formatCurrentTime(position) {
+  const pos = Number.isFinite(position) ? position : state.time;
+  if (state.showRemaining && Number.isFinite(state.duration) && state.duration > 0) {
+    const remaining = Math.max(0, state.duration - pos);
+    return `-${formatTime(remaining)}`;
+  }
+  return formatTime(pos);
+}
+
 /* Idle auto-hide */
 let hideTimer = null;
 function showUI() {
@@ -119,11 +129,35 @@ function showUI() {
       if (state.loaded && !state.paused && !openMenuKind && !state.dragging) {
         document.body.classList.add("idle");
       }
-    }, 2500);
+    }, 2000);
   }
 }
 window.addEventListener("mousemove", showUI);
-document.addEventListener("pointerdown", showUI);
+document.addEventListener("pointerdown", (event) => {
+  if (isControlArea(event.target)) showUI();
+});
+
+/* Clicking the video area (not the controls) hides the control bar while playing. */
+function isControlArea(target) {
+  if (!target) return false;
+  return Boolean(
+    target.closest &&
+      (target.closest("#controls") ||
+        target.closest("#titlebar") ||
+        target.closest("#empty-state") ||
+        target.closest("#menu") ||
+        target.closest(".menu-anchor"))
+  );
+}
+document.addEventListener("click", (event) => {
+  if (isControlArea(event.target)) return;
+  if (!state.loaded || state.paused) {
+    showUI();
+    return;
+  }
+  document.body.classList.add("idle");
+  clearTimeout(hideTimer);
+});
 
 /* Seek pipeline: never issue a new seek while one is running.
    Only the latest requested position is applied afterwards. */
@@ -134,7 +168,7 @@ function paintSeek(position) {
   const percent = `${(ratio * 100).toFixed(3)}%`;
   el.seekFill.style.width = percent;
   el.seekHandle.style.left = percent;
-  el.currentTime.textContent = formatTime(position);
+  el.currentTime.textContent = formatCurrentTime(position);
   el.duration.textContent = formatTime(state.duration);
 }
 
@@ -277,8 +311,13 @@ function paintPlayPause() {
 }
 
 el.playPause.addEventListener("click", togglePlay);
-el.back10.addEventListener("click", () => command("seek", [-10, "relative"]).catch(console.error));
-el.forward10.addEventListener("click", () => command("seek", [10, "relative"]).catch(console.error));
+el.currentTime.addEventListener("click", () => {
+  if (!Number.isFinite(state.duration) || state.duration <= 0) return;
+  state.showRemaining = !state.showRemaining;
+  el.currentTime.textContent = formatCurrentTime(state.pendingSeek ?? state.time);
+});
+el.back10.addEventListener("click", () => command("seek", [-5, "relative"]).catch(console.error));
+el.forward10.addEventListener("click", () => command("seek", [5, "relative"]).catch(console.error));
 el.mute.addEventListener("click", toggleMute);
 
 /* Menus */
@@ -522,6 +561,7 @@ async function loadFile(path) {
   state.loaded = true;
   state.time = 0;
   state.duration = 0;
+  state.showRemaining = false;
   state.currentPath = path;
   const resume = await getResumePosition(path);
   state.pendingResume = resume > 0 ? resume : null;
@@ -633,7 +673,7 @@ async function main() {
         if (!state.dragging && state.pendingSeek == null && !state.seekBusy) {
           paintSeek(state.time);
         } else {
-          el.currentTime.textContent = formatTime(state.pendingSeek ?? state.time);
+          el.currentTime.textContent = formatCurrentTime(state.pendingSeek ?? state.time);
         }
         if (state.loaded && state.currentPath) {
           const now = Date.now();
@@ -696,19 +736,9 @@ async function main() {
   const opened = await invoke("get_opened_file");
   if (typeof opened === "string" && opened.length > 0) {
     setPlaylist([opened]);
-  } else {
-    try {
-      const raw = await invoke("get_playlist");
-      if (typeof raw === "string" && raw.length > 0) {
-        const data = JSON.parse(raw);
-        if (Array.isArray(data.paths) && data.paths.length) {
-          setPlaylist(data.paths, data.index || 0);
-        }
-      }
-    } catch (e) {
-      console.error("restore playlist failed:", e);
-    }
   }
+  // Launched directly (no file argument): leave the empty screen as is.
+  // Do not reopen the last played file.
 
   try {
     const raw = await invoke("get_settings");
@@ -725,7 +755,7 @@ async function main() {
 window.addEventListener("beforeunload", () => { saveCurrentResume(); saveSettings(); savePlaylistState(); });
 
 
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.2.0";
 
 function parseVersion(value) {
   const parts = String(value || "").replace(/^v/i, "").split(".").map((p) => parseInt(p, 10) || 0);
