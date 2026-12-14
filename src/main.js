@@ -743,70 +743,39 @@ function isNewer(candidate, current) {
   return false;
 }
 
-async function runUpdate(assetUrl) {
-  try {
-    el.updateText.textContent = "Checking update...";
-    el.updateDownload.disabled = true;
-
-    const res = await fetch("https://api.github.com/repos/kareemxahmed/My-player/releases/latest", {
-      headers: { Accept: "application/vnd.github+json" },
-    });
-    if (!res.ok) throw new Error("release fetch failed");
-    const data = await res.json();
-    const assets = Array.isArray(data.assets) ? data.assets : [];
-    const manifestAsset = assets.find((a) => a.name === "latest.json");
-    const sigAsset = assets.find((a) => a.name === "latest.json.minisig");
-    if (!manifestAsset || !sigAsset) throw new Error("manifest missing");
-
-    const manifestText = await invoke("fetch_verified_manifest", {
-      manifestUrl: manifestAsset.browser_download_url,
-      sigUrl: sigAsset.browser_download_url,
-    });
-    const manifest = JSON.parse(manifestText);
-
-    if (!manifest.version || !isNewer(manifest.version, APP_VERSION)) throw new Error("no newer version");
-    if (!manifest.url) throw new Error("bad manifest");
-    const zipPath = await invoke("download_update", { url: manifest.url });
-
-    if (manifest.sha256) {
-      const actual = await invoke("sha256_file", { path: zipPath });
-      if (actual.toLowerCase() !== String(manifest.sha256).toLowerCase()) throw new Error("hash mismatch");
-    }
-
-    const staging = await invoke("get_staging_dir");
-    await invoke("extract_update", { zipPath, dest: staging });
-    const install = await invoke("get_install_dir");
-    await invoke("launch_update", { staging, install });
-    await invoke("close_app");
-  } catch (e) {
-    console.error("update failed:", e);
-    el.updateText.textContent = "Update failed";
-    el.updateDownload.disabled = false;
-  }
+/* The update notice only links to the release page; the app never installs
+   anything by itself. */
+function openReleasePage(url) {
+  invoke("open_release_page", { url }).catch(console.error);
 }
 
-function showUpdateBanner(version, assetUrl) {
+function showUpdateBanner(version, url) {
   el.updateText.textContent = `New version ${version} available`;
   el.updateBanner.classList.remove("hidden");
-  el.updateDownload.textContent = "Update now";
-  el.updateDownload.onclick = () => runUpdate(assetUrl);
+  el.updateDownload.textContent = "Open release page";
+  el.updateDownload.onclick = () => openReleasePage(url);
   el.updateDismiss.onclick = () => el.updateBanner.classList.add("hidden");
 }
 
+/* Runs once at startup, in the background. Any failure - offline, rate limit,
+   a bad response - means no notice and no noise. Nothing waits on it. */
 async function checkForUpdate() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
   try {
     const res = await fetch("https://api.github.com/repos/kareemxahmed/My-player/releases/latest", {
       headers: { Accept: "application/vnd.github+json" },
+      signal: controller.signal,
     });
     if (!res.ok) return;
     const data = await res.json();
     const tag = (data.tag_name || "").replace(/^v/i, "");
-    const asset = Array.isArray(data.assets) && data.assets.length ? data.assets[0].browser_download_url : "";
-    if (tag && isNewer(tag, APP_VERSION)) {
-      showUpdateBanner(tag, asset || data.html_url || "https://github.com/kareemxahmed/My-player/releases");
-    }
+    const url = data.html_url || "https://github.com/kareemxahmed/My-player/releases";
+    if (tag && isNewer(tag, APP_VERSION)) showUpdateBanner(tag, url);
   } catch (error) {
-    console.error("update check failed:", error);
+    console.error("update check skipped:", error);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -816,6 +785,5 @@ paintPlayPause();
 updateTrackButtons();
 main().catch((error) => console.error("mpv initialization failed:", error));
 checkForUpdate();
-
 
 
