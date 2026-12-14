@@ -2,6 +2,13 @@
   "name": "my-player",
   "private": true,
   "version": "1.0.0",
+  "description": "A Windows desktop video player built with Tauri 2 and libmpv",
+  "author": "Kareem Ahmed",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kareemxahmed/My-player.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
