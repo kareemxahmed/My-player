@@ -2,7 +2,9 @@
 name = "my-player"
 version = "1.0.0"
 description = "A Tauri video player powered by libmpv"
-authors = ["you"]
+authors = ["Kareem Ahmed"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/kareemxahmed/My-player"
 edition = "2021"
 
 [lib]
