@@ -1,0 +1,22 @@
+[package]
+name = "my-player"
+version = "1.0.0"
+description = "A Tauri video player powered by libmpv"
+authors = ["you"]
+edition = "2021"
+
+[lib]
+name = "my_player_lib"
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-libmpv = "0.3.2"
+tauri-plugin-dialog = "2"
+minisign-verify = "0.3.2"
+sha2 = "0.10"

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Player</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="empty-state">
+                <div class="empty-inner">
+        <div class="empty-title">Drop a video here</div>
+        <div class="empty-actions">
+          <button id="open-empty" class="primary-button">Open File</button>
+          <button id="open-folder" class="primary-button">Open Folder</button>
+        </div>
+      </div>
+      </div>
+
+      <header id="titlebar">
+        <div id="titlebar-drag" data-tauri-drag-region>
+          <span id="file-name">My Player</span>
+        </div>
+        <div class="window-actions">
+          <button id="win-min" class="window-button" aria-label="Minimize">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path></svg>
+          </button>
+          <button id="win-max" class="window-button" aria-label="Maximize">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v14H5z"></path></svg>
+          </button>
+          <button id="win-close" class="window-button close" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="controls">
+        <div id="seek-row">
+          <span id="current-time" class="time">0:00</span>
+          <div id="seek-bar" class="slider seek">
+            <div id="seek-fill" class="fill"></div>
+            <div id="seek-handle" class="handle"></div>
+            <div id="seek-tooltip" class="seek-tooltip hidden"></div>
+          </div>
+          <span id="duration" class="time">0:00</span>
+        </div>
+
+        <div id="control-row">
+          <div class="group left">
+            <button id="prev-track" class="control-button" aria-label="Previous file">⏮</button>
+            <button id="next-track" class="control-button" aria-label="Next file">⏭</button>
+            <button id="back10" class="control-button" aria-label="Back 10 seconds">−10</button>
+            <button id="forward10" class="control-button" aria-label="Forward 10 seconds">+10</button>
+            <button id="mute" class="control-button" aria-label="Mute">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" id="volume-icon">
+                <path d="M4 9v6h4l5 4V5L8 9H4zM17 9a4 4 0 010 6"></path>
+              </svg>
+            </button>
+            <div id="volume-slider" class="slider volume">
+              <div id="volume-fill" class="fill"></div>
+            </div>
+          </div>
+
+          <div class="group center">
+            <button id="play-pause" class="play-button" aria-label="Play or pause">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" id="play-icon">
+                <path d="M9 5v14M15 5v14"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="group right">
+            <button id="subtitles" class="control-button" aria-label="Subtitles">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 5h18v14H3zM7 14h4M14 14h3"></path>
+              </svg>
+            </button>
+            <button id="audio-track" class="control-button" aria-label="Audio track">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V5l11-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zM20 16a3 3 0 11-6 0 3 3 0 016 0z"></path>
+              </svg>
+            </button>
+            <button id="speed" class="control-button speed" aria-label="Speed">1x</button>
+            <button id="fullscreen" class="control-button" aria-label="Fullscreen">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="menu" class="menu hidden"></div>
+
+      <div id="update-banner" class="update-banner hidden">
+        <span id="update-text">New version available</span>
+        <button id="update-download" class="update-button">Download</button>
+        <button id="update-dismiss" class="update-button secondary">Dismiss</button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
