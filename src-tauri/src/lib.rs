@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use minisign_verify::{PublicKey, Signature};
 use sha2::{Digest, Sha256};
 
-const PUBLIC_KEY: &str = "untrusted comment: minisign public key: FA8D39B39260C5CC
-RWTMxWCSszmN+gIeAd2KmnDJlkuczslM7VZqRz4deUzltPKuWoaIc9u+";
+const PUBLIC_KEY: &str = "untrusted comment: minisign public key: FA8D39B39260C5CC\nRWTMxWCSszmN+gIeAd2KmnDJlkuczslM7VZqRz4deUzltPKuWoaIc9u+";
 
 #[tauri::command]
 fn list_videos_in_folder(folder: String) -> Vec<String> {
@@ -36,32 +35,46 @@ fn get_opened_file() -> Option<String> {
         .find(|a| !a.starts_with('-') && !a.trim().is_empty())
 }
 
+#[cfg(windows)]
+fn short_path(path: &str) -> Option<String> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    extern "system" {
+        fn GetShortPathNameW(long_path: *const u16, short_path: *mut u16, buffer: u32) -> u32;
+    }
+
+    let wide: Vec<u16> = std::ffi::OsStr::new(path)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut buf = vec![0u16; 1024];
+    let len = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+    if len == 0 || len as usize >= buf.len() {
+        return None;
+    }
+    buf.truncate(len as usize);
+    Some(std::ffi::OsString::from_wide(&buf).to_string_lossy().to_string())
+}
+
+#[cfg(not(windows))]
+fn short_path(_path: &str) -> Option<String> {
+    None
+}
+
+// mpv reads UTF-8 paths itself, so a non-ASCII name is handed over unchanged.
+// This used to copy the whole file into %TEMP%, which duplicated gigabytes,
+// never cleaned up, and played a stale copy after the original changed.
 #[tauri::command]
 fn ensure_playable_path(path: String) -> Result<String, String> {
     if path.is_ascii() {
         return Ok(path);
     }
-    let temp_dir = std::env::temp_dir().join("myplayer");
-    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for b in path.as_bytes() {
-        hash ^= *b as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
+    if let Some(short) = short_path(&path) {
+        if short.is_ascii() {
+            return Ok(short);
+        }
     }
-    let ext = std::path::Path::new(&path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
-    let name = if ext.is_empty() {
-        format!("{:x}", hash)
-    } else {
-        format!("{:x}.{}", hash, ext)
-    };
-    let dest = temp_dir.join(name);
-    if !dest.exists() {
-        fs::copy(&path, &dest).map_err(|e| e.to_string())?;
-    }
-    Ok(dest.to_string_lossy().to_string())
+    Ok(path)
 }
 
 fn app_data_dir() -> PathBuf {
@@ -73,7 +86,18 @@ fn app_data_dir() -> PathBuf {
 }
 
 fn resume_file_path() -> PathBuf {
-    std::env::temp_dir().join("myplayer").join("resume.json")
+    app_data_dir().join("resume.json")
+}
+
+// Write through a temp file and rename, so a crash or power cut mid-write
+// leaves the previous file intact instead of a truncated one.
+fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, contents)?;
+    fs::rename(&tmp, path)
 }
 
 fn read_resume_map() -> serde_json::Value {
@@ -86,11 +110,7 @@ fn read_resume_map() -> serde_json::Value {
 }
 
 fn write_resume_map(map: &serde_json::Value) {
-    let path = resume_file_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let _ = fs::write(&path, map.to_string());
+    let _ = write_atomic(&resume_file_path(), &map.to_string());
 }
 
 #[tauri::command]
@@ -125,9 +145,7 @@ fn get_settings() -> Option<String> {
 
 #[tauri::command]
 fn set_settings(json: String) -> Result<(), String> {
-    let dir = app_data_dir();
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::write(settings_file_path(), json).map_err(|e| e.to_string())
+    write_atomic(&settings_file_path(), &json).map_err(|e| e.to_string())
 }
 
 fn playlist_file_path() -> PathBuf {
@@ -141,18 +159,7 @@ fn get_playlist() -> Option<String> {
 
 #[tauri::command]
 fn set_playlist(json: String) -> Result<(), String> {
-    let dir = app_data_dir();
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::write(playlist_file_path(), json).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn open_url(url: String) -> Result<(), String> {
-    std::process::Command::new("cmd")
-        .args(["/C", "start", "", &url])
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    write_atomic(&playlist_file_path(), &json).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -181,26 +188,6 @@ fn download_update(url: String) -> Result<String, String> {
         return Err("download failed".to_string());
     }
     Ok(dest.to_string_lossy().to_string())
-}
-
-#[tauri::command]
-fn download_file(url: String, dest: String) -> Result<String, String> {
-    let status = std::process::Command::new("curl.exe")
-        .args(["-L", "-s", "-o", &dest, &url])
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err("download failed".to_string());
-    }
-    Ok(dest)
-}
-
-#[tauri::command]
-fn verify_manifest(manifest: String, signature: String) -> Result<(), String> {
-    let pk = PublicKey::decode(PUBLIC_KEY).map_err(|e| e.to_string())?;
-    let sig = Signature::decode(&signature).map_err(|e| e.to_string())?;
-    let data = manifest.as_bytes();
-    pk.verify(data, &sig, false).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -302,7 +289,6 @@ pub fn run() {
             set_resume_position,
             close_app,
             list_videos_in_folder,
-            open_url,
             get_settings,
             set_settings,
             get_playlist,
@@ -310,8 +296,6 @@ pub fn run() {
             get_install_dir,
             get_staging_dir,
             download_update,
-            download_file,
-            verify_manifest,
             fetch_verified_manifest,
             sha256_file,
             extract_update,
