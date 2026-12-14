@@ -222,7 +222,7 @@ function setVolume(value) {
   state.volume = volume;
   paintVolume();
   setProperty("volume", volume).catch(console.error);
-  saveSettings();
+  scheduleSaveSettings();
 }
 
 function toggleMute() {
@@ -238,6 +238,10 @@ el.volumeSlider.addEventListener("pointermove", (event) => {
   if (!el.volumeSlider.hasPointerCapture(event.pointerId)) return;
   const rect = el.volumeSlider.getBoundingClientRect();
   setVolume(((event.clientX - rect.left) / rect.width) * 100);
+});
+el.volumeSlider.addEventListener("pointerup", (event) => {
+  if (!el.volumeSlider.hasPointerCapture(event.pointerId)) return;
+  saveSettings();
 });
 
 /* Playback */
@@ -422,8 +426,24 @@ function saveCurrentResume() {
   }
 }
 
+let settingsSaveTimer = null;
+
 function saveSettings() {
+  if (settingsSaveTimer != null) {
+    clearTimeout(settingsSaveTimer);
+    settingsSaveTimer = null;
+  }
   invoke("set_settings", { json: JSON.stringify({ volume: state.volume, speed: state.speed }) }).catch(console.error);
+}
+
+/* Dragging the volume slider fires on every pointermove; writing the file each
+   time is hundreds of writes per drag, so wait for the value to settle. */
+function scheduleSaveSettings() {
+  if (settingsSaveTimer != null) clearTimeout(settingsSaveTimer);
+  settingsSaveTimer = setTimeout(() => {
+    settingsSaveTimer = null;
+    saveSettings();
+  }, 400);
 }
 function savePlaylistState() {
   invoke("set_playlist", { json: JSON.stringify({ paths: state.playlist, index: state.playlistIndex }) }).catch(console.error);
@@ -446,6 +466,17 @@ function setPlaylist(paths, startIndex = 0) {
   if (state.playlistIndex >= 0) {
     loadFile(state.playlist[state.playlistIndex]).catch(console.error);
   }
+}
+
+/* mpv reports the end of a file twice - once as the end-file event and once
+   through the eof-reached property - so both callers share this one guard.
+   Without it the second call advanced the playlist a second time and skipped
+   a video. */
+function advanceAfterEnd() {
+  if (state.playlistIndex < 0 || state.playlistIndex >= state.playlist.length - 1) return;
+  if (state.advanced) return;
+  state.advanced = true;
+  playNext();
 }
 
 function playNext() {
@@ -555,28 +586,20 @@ async function main() {
   });
 
   await listenEvents((event) => {
-    if (event.event === "end-file") {
-      invoke("append_log", { msg: `end-file reason=${event.reason}` }).catch(() => {});
-    }
     if (event.event === "playback-restart" && restartResolve) {
       const resolve = restartResolve;
       restartResolve = null;
       resolve();
     }
     if (event.event === "end-file" && (event.reason === "eof" || event.reason === "EOF")) {
-      if (state.playlistIndex >= 0 && state.playlistIndex < state.playlist.length - 1) {
-        playNext();
-      }
+      advanceAfterEnd();
     }
   });
 
   await observeProperties(OBSERVED_PROPERTIES, ({ name, data }) => {
     switch (name) {
       case "eof-reached":
-        if (data === true && state.playlistIndex >= 0 && state.playlistIndex < state.playlist.length - 1 && !state.advanced) {
-          state.advanced = true;
-          playNext();
-        }
+        if (data === true) advanceAfterEnd();
         break;
       case "pause":
         state.paused = Boolean(data);
