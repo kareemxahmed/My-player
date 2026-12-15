@@ -16,6 +16,14 @@ plain JavaScript and HTML with no framework: `index.html` plus `src/main.js` and
 - `npm run tauri build` - build the release app and the installers. They land in
   `src-tauri/target/release/bundle`, under `msi/` and `nsis/`.
 
+Release builds carry no debug info: `[profile.release]` in `src-tauri/Cargo.toml`
+sets `strip = true`, and the release profile has `debug` off anyway. A backtrace
+from a release build therefore has no file and line numbers; a panic still prints
+its own `file:line`. That is deliberate - use `npm run tauri dev` when you need a
+readable stack trace. The build also remaps its paths (see the `Remap the build
+paths` step in the workflow), so the binary holds no absolute paths with a user
+name in them.
+
 ## Never commit
 
 `node_modules/`, `src-tauri/target/`, and any build output or installer. The
