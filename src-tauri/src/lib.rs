@@ -3,6 +3,23 @@ use std::path::PathBuf;
 use minisign_verify::{PublicKey, Signature};
 use sha2::{Digest, Sha256};
 
+// Windows creation flag that prevents a console window from appearing when a
+// helper process (reg.exe, curl.exe, powershell.exe, cmd.exe) is spawned.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+// Build a Command with the Windows CREATE_NO_WINDOW flag applied, so helper
+// processes run silently. On non-Windows platforms this is just Command::new.
+fn new_command(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 const PUBLIC_KEY: &str = "untrusted comment: minisign public key: FA8D39B39260C5CC\nRWTMxWCSszmN+gIeAd2KmnDJlkuczslM7VZqRz4deUzltPKuWoaIc9u+";
 
 #[tauri::command]
@@ -180,7 +197,7 @@ fn download_update(url: String) -> Result<String, String> {
     let dir = std::env::temp_dir().join("myplayer");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dest = dir.join("update.zip");
-    let status = std::process::Command::new("curl.exe")
+    let status = new_command("curl.exe")
         .args(["-L", "-s", "-o", dest.to_string_lossy().as_ref(), &url])
         .status()
         .map_err(|e| e.to_string())?;
@@ -198,12 +215,12 @@ fn fetch_verified_manifest(manifest_url: String, sig_url: String) -> Result<Stri
     let spath = dir.join("latest.json.minisig");
 
     // download manifest
-    let st = std::process::Command::new("curl.exe")
+    let st = new_command("curl.exe")
         .args(["-L", "-s", "-o", mpath.to_string_lossy().as_ref(), &manifest_url])
         .status().map_err(|e| e.to_string())?;
     if !st.success() { return Err("manifest download failed".to_string()); }
     // download signature
-    let st = std::process::Command::new("curl.exe")
+    let st = new_command("curl.exe")
         .args(["-L", "-s", "-o", spath.to_string_lossy().as_ref(), &sig_url])
         .status().map_err(|e| e.to_string())?;
     if !st.success() { return Err("signature download failed".to_string()); }
@@ -239,7 +256,7 @@ fn extract_update(zip_path: String, dest: String) -> Result<(), String> {
         let _ = fs::remove_dir_all(dest_path);
     }
     fs::create_dir_all(dest_path).map_err(|e| e.to_string())?;
-    let status = std::process::Command::new("powershell.exe")
+    let status = new_command("powershell.exe")
         .args([
             "-NoProfile",
             "-ExecutionPolicy",
@@ -271,7 +288,7 @@ fn launch_update(staging: String, install: String) -> Result<(), String> {
         install = install
     );
     fs::write(&script, content).map_err(|e| e.to_string())?;
-    std::process::Command::new("cmd")
+    new_command("cmd")
         .args(["/C", "start", "", script.to_string_lossy().as_ref()])
         .spawn()
         .map(|_| ())
@@ -285,11 +302,210 @@ fn open_release_page(url: String) -> Result<(), String> {
     if !url.starts_with("https://github.com/") {
         return Err("unexpected url".to_string());
     }
-    std::process::Command::new("cmd")
+    new_command("cmd")
         .args(["/C", "start", "", &url])
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+fn supported_extensions_list() -> Vec<&'static str> {
+    vec![
+        "mp4", "mkv", "avi", "mov", "webm", "wmv", "m4v", "ts", "flv", "mp3", "wav",
+        "flac", "aac",
+    ]
+}
+
+#[tauri::command]
+fn supported_extensions() -> Vec<String> {
+    supported_extensions_list()
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+#[cfg(windows)]
+fn reg_add(key: &str, value: Option<&str>, data: &str) -> Result<(), String> {
+    let mut cmd = new_command("reg");
+    cmd.args(["add", key, "/f"]);
+    match value {
+        Some(name) if !name.is_empty() => {
+            cmd.args(["/v", name, "/d", data]);
+        }
+        _ => {
+            cmd.args(["/ve", "/d", data]);
+        }
+    }
+    let status = cmd.status().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("reg add failed for {}", key));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn reg_delete_value(key: &str, value: &str) -> Result<(), String> {
+    let status = new_command("reg")
+        .args(["delete", key, "/v", value, "/f"])
+        .status()
+        .map_err(|e| e.to_string())?;
+    // Ignore a missing value; reg.exe returns non-zero in that case.
+    let _ = status;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn reg_delete_key(key: &str) -> Result<(), String> {
+    let status = new_command("reg")
+        .args(["delete", key, "/f"])
+        .status()
+        .map_err(|e| e.to_string())?;
+    let _ = status;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn reg_key_has_values(key: &str) -> bool {
+    let output = match new_command("reg")
+        .args(["query", key])
+        .output()
+    {
+        Ok(output) => output,
+        Err(_) => return false,
+    };
+    if !output.status.success() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("HKEY_") {
+            continue;
+        }
+        if trimmed.starts_with("(Default)") {
+            continue;
+        }
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+fn register_file_associations() -> Result<(), String> {
+    #[cfg(not(windows))]
+    {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe_str = exe.to_string_lossy().to_string();
+        let exe_name = exe
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "my-player.exe".to_string());
+        let progid = "MyPlayer.Media";
+
+        reg_add(
+            &format!("HKCU\\Software\\Classes\\{}", progid),
+            Some(""),
+            "My Player media file",
+        )?;
+        reg_add(
+            &format!("HKCU\\Software\\Classes\\{}\\DefaultIcon", progid),
+            Some(""),
+            &format!("\"{}\",0", exe_str),
+        )?;
+        reg_add(
+            &format!("HKCU\\Software\\Classes\\{}\\shell\\open\\command", progid),
+            Some(""),
+            &format!("\"{}\" \"%1\"", exe_str),
+        )?;
+
+        // Remove the older Applications\<exe> registration. Keeping both that key and
+        // the ProgID made Windows show My Player twice in Open With.
+        let _ = reg_delete_key(&format!("HKCU\\Software\\Classes\\Applications\\{}", exe_name));
+
+        for ext in supported_extensions_list() {
+            let ext_dot = format!(".{}", ext);
+            let open_with_key = format!("HKCU\\Software\\Classes\\{}\\OpenWithProgids", ext_dot);
+            reg_add(&open_with_key, Some(progid), "")?;
+
+            let file_assoc_key = "HKCU\\Software\\MyPlayer\\Capabilities\\FileAssociations";
+            reg_add(file_assoc_key, Some(&ext_dot), progid)?;
+        }
+
+        reg_add(
+            "HKCU\\Software\\MyPlayer\\Capabilities",
+            Some("ApplicationName"),
+            "My Player",
+        )?;
+        reg_add(
+            "HKCU\\Software\\MyPlayer\\Capabilities",
+            Some("ApplicationDescription"),
+            "My Player media player",
+        )?;
+        reg_add(
+            "HKCU\\Software\\RegisteredApplications",
+            Some("My Player"),
+            "Software\\MyPlayer\\Capabilities",
+        )?;
+
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn unregister_file_associations() -> Result<(), String> {
+    #[cfg(not(windows))]
+    {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        let exe_name = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+            .unwrap_or_else(|| "my-player.exe".to_string());
+        let progid = "MyPlayer.Media";
+
+        let _ = reg_delete_key(&format!("HKCU\\Software\\Classes\\{}", progid));
+        let _ = reg_delete_key(&format!("HKCU\\Software\\Classes\\Applications\\{}", exe_name));
+
+        for ext in supported_extensions_list() {
+            let ext_dot = format!(".{}", ext);
+            let open_with_key = format!("HKCU\\Software\\Classes\\{}\\OpenWithProgids", ext_dot);
+            let _ = reg_delete_value(&open_with_key, progid);
+            // Remove the key only when no other application is registered for
+            // this extension. Deleting it unconditionally would remove other
+            // apps' OpenWithProgids entries.
+            if !reg_key_has_values(&open_with_key) {
+                let _ = reg_delete_key(&open_with_key);
+            }
+        }
+
+        let _ = reg_delete_key("HKCU\\Software\\MyPlayer\\Capabilities\\FileAssociations");
+        let _ = reg_delete_key("HKCU\\Software\\MyPlayer\\Capabilities");
+        let _ = reg_delete_key("HKCU\\Software\\MyPlayer");
+        let _ = reg_delete_value("HKCU\\Software\\RegisteredApplications", "My Player");
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn open_default_apps_settings() -> Result<(), String> {
+    #[cfg(not(windows))]
+    {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        new_command("cmd")
+            .args(["/C", "start", "", "ms-settings:defaultapps"])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
 pub fn run() {
@@ -314,7 +530,11 @@ pub fn run() {
             sha256_file,
             extract_update,
             launch_update,
-            open_release_page
+            open_release_page,
+            supported_extensions,
+            register_file_associations,
+            unregister_file_associations,
+            open_default_apps_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

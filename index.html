@@ -22,6 +22,9 @@
           <span id="file-name">My Player</span>
         </div>
         <div class="window-actions">
+          <button id="settings" class="window-button" aria-label="Settings">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z"></path><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"></path></svg>
+          </button>
           <button id="win-min" class="window-button" aria-label="Minimize">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path></svg>
           </button>
@@ -96,6 +99,24 @@
         <span id="update-text">New version available</span>
         <button id="update-download" class="update-button">Download</button>
         <button id="update-dismiss" class="update-button secondary">Dismiss</button>
+      </div>
+    </div>
+    <div id="settings-modal" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <span class="modal-title">Settings</span>
+          <button id="settings-close" class="modal-close" aria-label="Close settings">×</button>
+        </div>
+        <div class="modal-section">
+          <div class="modal-label">Set as default media player</div>
+          <p class="modal-text">My Player can open these supported formats. Choose My Player in Windows Default Apps to make it the default.</p>
+          <div id="supported-formats" class="format-list"></div>
+          <div class="modal-actions">
+            <button id="open-default-apps" class="primary-button">Open Windows Default Apps</button>
+            <button id="repair-associations" class="secondary-button">Repair file associations</button>
+          </div>
+          <p class="modal-note">Windows will ask for your confirmation before changing any default.</p>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>

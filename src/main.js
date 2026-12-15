@@ -49,6 +49,12 @@ const el = {
   updateText: $("update-text"),
   updateDownload: $("update-download"),
   updateDismiss: $("update-dismiss"),
+  settings: $("settings"),
+  settingsModal: $("settings-modal"),
+  settingsClose: $("settings-close"),
+  openDefaultApps: $("open-default-apps"),
+  repairAssociations: $("repair-associations"),
+  supportedFormats: $("supported-formats"),
 };
 
 const OBSERVED_PROPERTIES = [
@@ -413,6 +419,21 @@ async function setFullscreen(enabled) {
   showUI();
 }
 el.fullscreen.addEventListener("click", () => setFullscreen(!state.fullscreen).catch(console.error));
+el.settings.addEventListener("click", () => openSettings().catch(console.error));
+el.settingsClose.addEventListener("click", closeSettings);
+el.settingsModal.addEventListener("click", (event) => {
+  if (event.target === el.settingsModal) closeSettings();
+});
+el.openDefaultApps.addEventListener("click", () => invoke("open_default_apps_settings").catch(console.error));
+el.repairAssociations.addEventListener("click", async () => {
+  try {
+    await invoke("register_file_associations");
+    el.repairAssociations.textContent = "Associations repaired";
+    setTimeout(() => { el.repairAssociations.textContent = "Repair file associations"; }, 1600);
+  } catch (error) {
+    console.error(error);
+  }
+});
 
 /* Keyboard shortcuts */
 window.addEventListener("keydown", (event) => {
@@ -750,12 +771,15 @@ async function main() {
   } catch (e) {
     console.error("restore settings failed:", e);
   }
+
+  // Registration is deferred until after startup so it cannot delay the first
+  // interactive frame. It still repairs Open With entries for this install.
 }
 
 window.addEventListener("beforeunload", () => { saveCurrentResume(); saveSettings(); savePlaylistState(); });
 
 
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.3.0";
 
 function parseVersion(value) {
   const parts = String(value || "").replace(/^v/i, "").split(".").map((p) => parseInt(p, 10) || 0);
@@ -787,6 +811,26 @@ function showUpdateBanner(version, url) {
   el.updateDismiss.onclick = () => el.updateBanner.classList.add("hidden");
 }
 
+async function openSettings() {
+  el.settingsModal.classList.remove("hidden");
+  el.supportedFormats.replaceChildren();
+  try {
+    const formats = await invoke("supported_extensions");
+    for (const format of formats || []) {
+      const chip = document.createElement("span");
+      chip.className = "format-chip";
+      chip.textContent = `.${format}`;
+      el.supportedFormats.appendChild(chip);
+    }
+  } catch (error) {
+    console.error("supported_extensions failed:", error);
+  }
+}
+
+function closeSettings() {
+  el.settingsModal.classList.add("hidden");
+}
+
 /* Runs once at startup, in the background. Any failure - offline, rate limit,
    a bad response - means no notice and no noise. Nothing waits on it. */
 async function checkForUpdate() {
@@ -813,7 +857,25 @@ paintSeek(0);
 paintVolume();
 paintPlayPause();
 updateTrackButtons();
-main().catch((error) => console.error("mpv initialization failed:", error));
+function scheduleFileAssociationRepair() {
+  const runRepair = () => {
+    invoke("register_file_associations").catch((error) => {
+      console.error("register_file_associations failed:", error);
+    });
+  };
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(runRepair, { timeout: 2000 });
+  } else {
+    setTimeout(runRepair, 0);
+  }
+}
+
+main()
+  .then(() => scheduleFileAssociationRepair())
+  .catch((error) => {
+    console.error("mpv initialization failed:", error);
+    scheduleFileAssociationRepair();
+  });
 checkForUpdate();
 
 
